@@ -1,0 +1,7 @@
+{
+  "name": "FinSmart AI",
+  "description": "Um assistente financeiro pessoal proativo e alimentado por IA que ajuda a gerenciar receitas, despesas, investimentos e metas com análises preditivas.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
