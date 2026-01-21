@@ -1,41 +1,21 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { LayoutDashboard, Wallet, PieChart, Target, User, Plus, CalendarClock, Filter, Moon, Sun, ChevronRight, Settings, LogOut, Shield } from 'lucide-react';
+import { LayoutDashboard, Wallet, PieChart, Target, User, Plus, CalendarClock, Filter, Moon, Sun, ChevronRight, Settings, LogOut, Shield, TrendingUp } from 'lucide-react';
 import { Dashboard } from './components/Dashboard';
 import { TransactionForm } from './components/TransactionForm';
 import { Planning } from './components/Planning';
 import { Reports } from './components/Reports';
-import { AppView, Transaction, Goal, BudgetItem, Alert } from './types';
+import { Investments } from './components/Investments'; // Certifique-se de ter criado este componente
+import { AppView, Alert } from './types';
 import { getFinancialAdvice } from './services/geminiService';
-
-// Mock Data
-const INITIAL_TRANSACTIONS: Transaction[] = [
-  { id: '1', amount: 3500, description: 'Salário Mensal', category: 'Salário', type: 'income', date: '2023-10-01' },
-  { id: '2', amount: 1200, description: 'Aluguel', category: 'Habitação', type: 'expense', date: '2023-10-02' },
-  { id: '3', amount: 85.50, description: 'Supermercado', category: 'Alimentação', type: 'expense', date: '2023-10-05' },
-  { id: '4', amount: 45.00, description: 'Posto de Gasolina', category: 'Transporte', type: 'expense', date: '2023-10-06' },
-  { id: '5', amount: 120.00, description: 'Projeto Freelance', category: 'Freelance', type: 'income', date: '2023-10-08' },
-];
-
-const INITIAL_GOALS: Goal[] = [
-  { id: '1', name: 'Reserva de Emergência', targetAmount: 10000, currentAmount: 6500, deadline: '2024-01-01', color: '#6366F1' },
-  { id: '2', name: 'Viagem de Férias', targetAmount: 2000, currentAmount: 800, deadline: '2024-06-01', color: '#F59E0B' },
-];
-
-const INITIAL_BUDGET: BudgetItem[] = [
-  { id: '1', name: 'Salário', amount: 3500, type: 'income', category: 'fixed', frequency: 'monthly' },
-  { id: '2', name: 'Aluguel', amount: 1200, type: 'expense', category: 'fixed', frequency: 'monthly' },
-  { id: '3', name: 'Mercado', amount: 800, type: 'expense', category: 'variable', frequency: 'monthly' },
-  { id: '4', name: 'IPTU', amount: 1200, type: 'expense', category: 'fixed', frequency: 'annual' },
-  { id: '5', name: 'Bônus Anual', amount: 5000, type: 'income', category: 'variable', frequency: 'annual' },
-];
+import { useFinance } from './contexts/FinancialContext'; // Importando o Contexto
 
 function App() {
   const [view, setView] = useState<AppView>(AppView.DASHBOARD);
-  const [transactions, setTransactions] = useState<Transaction[]>(INITIAL_TRANSACTIONS);
-  const [goals, setGoals] = useState<Goal[]>(INITIAL_GOALS);
-  const [budgetItems, setBudgetItems] = useState<BudgetItem[]>(INITIAL_BUDGET);
-  const [alerts, setAlerts] = useState<Alert[]>([]);
   
+  // Em vez de useState local, usamos o hook do Contexto
+  const { transactions, goals, budgetItems, addTransaction, addBudgetItem, removeBudgetItem } = useFinance();
+
+  const [alerts, setAlerts] = useState<Alert[]>([]);
   const [showAddTransaction, setShowAddTransaction] = useState(false);
   const [financialAdvice, setFinancialAdvice] = useState<string | null>(null);
   const [isLoadingAdvice, setIsLoadingAdvice] = useState(false);
@@ -51,31 +31,25 @@ function App() {
   // Transactions Filter
   const [onlyInstallments, setOnlyInstallments] = useState(false);
 
-  // Toggle Theme
   const toggleTheme = () => {
     const newMode = !isDarkMode;
     setIsDarkMode(newMode);
     localStorage.setItem('theme', newMode ? 'dark' : 'light');
   };
 
-  // Alert Generation Logic
+  // Lógica de Alertas (Mantida, mas agora observa 'transactions' do contexto)
   useEffect(() => {
     const newAlerts: Alert[] = [];
     const today = new Date();
-    
-    // Window for alerts
     const nextWeek = new Date();
     nextWeek.setDate(today.getDate() + 7);
-
     const nextMonth = new Date();
     nextMonth.setDate(today.getDate() + 30);
 
-    // Check for ending installments
     transactions.forEach(t => {
       if (t.installmentTotal && t.installmentCurrent && t.type === 'expense') {
         const tDate = new Date(t.date);
         
-        // Alert: Installment due in next 7 days
         if (tDate >= today && tDate <= nextWeek) {
            newAlerts.push({
              id: `due-${t.id}`,
@@ -85,24 +59,21 @@ function App() {
            });
         }
 
-        // Alert: Installment plan ending (Celebratory)
-        // Show only if it is the LAST installment AND it is happening within the next 30 days
         if (t.installmentCurrent === t.installmentTotal && tDate >= today && tDate <= nextMonth) {
            newAlerts.push({
              id: `end-${t.installmentId}`,
              title: '🎉 Liberdade Financeira!',
-             message: `Boas notícias! Você está prestes a quitar "${t.description.split('(')[0]}". Em breve seu orçamento mensal terá um alívio!`,
+             message: `Boas notícias! Você está prestes a quitar "${t.description.split('(')[0]}".`,
              type: 'success'
            });
         }
       }
     });
-
     setAlerts(newAlerts);
   }, [transactions]);
 
+  // Função refatorada para usar o addTransaction do Contexto
   const handleAddTransaction = (data: any) => {
-    const newTransactions: Transaction[] = [];
     const baseDate = new Date(data.date);
 
     if (data.installmentTotal && data.installmentTotal > 1) {
@@ -111,7 +82,7 @@ function App() {
         const date = new Date(baseDate);
         date.setMonth(date.getMonth() + i);
         
-        newTransactions.push({
+        addTransaction({
           id: Math.random().toString(36).substr(2, 9),
           ...data,
           date: date.toISOString(),
@@ -122,21 +93,11 @@ function App() {
         });
       }
     } else {
-      newTransactions.push({
+      addTransaction({
         id: Math.random().toString(36).substr(2, 9),
         ...data
       });
     }
-
-    setTransactions([...newTransactions, ...transactions]);
-  };
-
-  const handleAddBudgetItem = (item: BudgetItem) => {
-    setBudgetItems([...budgetItems, item]);
-  };
-
-  const handleRemoveBudgetItem = (id: string) => {
-    setBudgetItems(budgetItems.filter(item => item.id !== id));
   };
 
   const refreshAdvice = async () => {
@@ -150,15 +111,10 @@ function App() {
   const installmentsSummary = useMemo(() => {
     const today = new Date();
     const futureInstallments = transactions.filter(t => 
-      t.installmentTotal && 
-      t.installmentTotal > 1 && 
-      new Date(t.date) > today
+      t.installmentTotal && t.installmentTotal > 1 && new Date(t.date) > today
     );
-    
     const totalCommitted = futureInstallments.reduce((acc, curr) => acc + curr.amount, 0);
-    const remainingCount = futureInstallments.length;
-    
-    return { totalCommitted, remainingCount };
+    return { totalCommitted, remainingCount: futureInstallments.length };
   }, [transactions]);
 
   const sortedTransactions = useMemo(() => {
@@ -185,11 +141,13 @@ function App() {
           goals={goals} 
           transactions={transactions}
           budgetItems={budgetItems}
-          onAddBudgetItem={handleAddBudgetItem}
-          onRemoveBudgetItem={handleRemoveBudgetItem}
+          onAddBudgetItem={addBudgetItem} // Usando func do contexto
+          onRemoveBudgetItem={removeBudgetItem} // Usando func do contexto
         />;
       case AppView.REPORTS:
         return <Reports transactions={transactions} />;
+      case AppView.INVESTMENTS: // Nova Tela!
+        return <Investments />;
       case AppView.TRANSACTIONS:
         return (
           <div className="space-y-4 pb-20">
@@ -203,7 +161,6 @@ function App() {
               </button>
             </header>
 
-            {/* Installments Summary Card */}
             {installmentsSummary.totalCommitted > 0 && (
               <div className="bg-gradient-to-r from-purple-800 to-indigo-900 rounded-xl p-5 text-white shadow-lg mb-6">
                  <div className="flex items-center gap-3 mb-2">
@@ -257,22 +214,18 @@ function App() {
           <div className="space-y-6 pb-20">
              <header>
                <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Perfil</h1>
-               <p className="text-sm text-gray-500 dark:text-gray-400">Gerenciar conta e preferências</p>
              </header>
-
              <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
                 <div className="p-6 flex items-center gap-4 border-b border-gray-50 dark:border-gray-700">
                    <div className="w-16 h-16 rounded-full bg-indigo-100 dark:bg-indigo-900 flex items-center justify-center text-indigo-600 dark:text-indigo-300 text-xl font-bold">
                      JD
                    </div>
                    <div>
-                     <h2 className="font-bold text-gray-900 dark:text-white text-lg">John Doe</h2>
-                     <p className="text-gray-500 dark:text-gray-400 text-sm">membro desde 2023</p>
+                     <h2 className="font-bold text-gray-900 dark:text-white text-lg">Usuário FinSmart</h2>
+                     <p className="text-gray-500 dark:text-gray-400 text-sm">Plano Gratuito</p>
                    </div>
                 </div>
-
                 <div className="p-2">
-                   {/* Dark Mode Toggle */}
                    <button 
                      onClick={toggleTheme}
                      className="w-full p-4 flex items-center justify-between hover:bg-gray-50 dark:hover:bg-gray-700/50 rounded-lg transition-colors group"
@@ -290,32 +243,8 @@ function App() {
                         <div className={`w-4 h-4 rounded-full bg-white shadow-sm transform transition-transform ${isDarkMode ? 'translate-x-4' : 'translate-x-0'}`}></div>
                      </div>
                    </button>
-
-                   <button className="w-full p-4 flex items-center justify-between hover:bg-gray-50 dark:hover:bg-gray-700/50 rounded-lg transition-colors">
-                     <div className="flex items-center gap-3">
-                       <div className="p-2 rounded-lg bg-blue-100 text-blue-600 dark:bg-blue-900 dark:text-blue-300">
-                          <Settings size={20} />
-                       </div>
-                       <span className="font-medium text-gray-900 dark:text-white text-sm">Configurações Gerais</span>
-                     </div>
-                     <ChevronRight size={16} className="text-gray-400" />
-                   </button>
-                   
-                   <button className="w-full p-4 flex items-center justify-between hover:bg-gray-50 dark:hover:bg-gray-700/50 rounded-lg transition-colors">
-                     <div className="flex items-center gap-3">
-                       <div className="p-2 rounded-lg bg-green-100 text-green-600 dark:bg-green-900 dark:text-green-300">
-                          <Shield size={20} />
-                       </div>
-                       <span className="font-medium text-gray-900 dark:text-white text-sm">Privacidade e Dados</span>
-                     </div>
-                     <ChevronRight size={16} className="text-gray-400" />
-                   </button>
                 </div>
              </div>
-
-             <button className="w-full py-3 text-rose-600 dark:text-rose-400 font-medium text-sm hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-xl transition-colors flex items-center justify-center gap-2">
-                <LogOut size={16} /> Sair da Conta
-             </button>
           </div>
         );
       default:
@@ -344,50 +273,41 @@ function App() {
           </div>
         )}
 
-        {/* Bottom Navigation */}
-        <nav className="absolute bottom-0 w-full bg-white dark:bg-gray-800 border-t border-gray-100 dark:border-gray-700 px-6 py-4 flex justify-between items-center z-20 transition-colors">
-          <button 
-            onClick={() => setView(AppView.DASHBOARD)}
-            className={`flex flex-col items-center gap-1 transition-colors ${view === AppView.DASHBOARD ? 'text-indigo-600 dark:text-indigo-400' : 'text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300'}`}
-          >
-            <LayoutDashboard size={24} strokeWidth={view === AppView.DASHBOARD ? 2.5 : 2} />
-            <span className="text-[10px] font-medium">Início</span>
+{/* Bottom Navigation Corrigido (Com Relatórios) */}
+        <nav className="absolute bottom-0 w-full bg-white dark:bg-gray-800 border-t border-gray-100 dark:border-gray-700 px-6 py-4 flex justify-between items-center z-20 transition-colors overflow-x-auto no-scrollbar gap-2">
+          
+          <button onClick={() => setView(AppView.DASHBOARD)} className={`flex flex-col items-center gap-1 min-w-[50px] ${view === AppView.DASHBOARD ? 'text-indigo-600 dark:text-indigo-400' : 'text-gray-400 dark:text-gray-500'}`}>
+            <LayoutDashboard size={22} strokeWidth={view === AppView.DASHBOARD ? 2.5 : 2} />
+            <span className="text-[9px] font-medium">Início</span>
           </button>
 
-          <button 
-            onClick={() => setView(AppView.TRANSACTIONS)}
-            className={`flex flex-col items-center gap-1 transition-colors ${view === AppView.TRANSACTIONS ? 'text-indigo-600 dark:text-indigo-400' : 'text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300'}`}
-          >
-            <Wallet size={24} strokeWidth={view === AppView.TRANSACTIONS ? 2.5 : 2} />
-            <span className="text-[10px] font-medium">Transações</span>
+          <button onClick={() => setView(AppView.TRANSACTIONS)} className={`flex flex-col items-center gap-1 min-w-[50px] ${view === AppView.TRANSACTIONS ? 'text-indigo-600 dark:text-indigo-400' : 'text-gray-400 dark:text-gray-500'}`}>
+            <Wallet size={22} strokeWidth={view === AppView.TRANSACTIONS ? 2.5 : 2} />
+            <span className="text-[9px] font-medium">Trans.</span>
           </button>
 
-          <button 
-            onClick={() => setView(AppView.PLANNING)}
-            className={`flex flex-col items-center gap-1 transition-colors ${view === AppView.PLANNING ? 'text-indigo-600 dark:text-indigo-400' : 'text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300'}`}
-          >
-            <Target size={24} strokeWidth={view === AppView.PLANNING ? 2.5 : 2} />
-            <span className="text-[10px] font-medium">Planos</span>
+          <button onClick={() => setView(AppView.INVESTMENTS)} className={`flex flex-col items-center gap-1 min-w-[50px] ${view === AppView.INVESTMENTS ? 'text-indigo-600 dark:text-indigo-400' : 'text-gray-400 dark:text-gray-500'}`}>
+            <TrendingUp size={22} strokeWidth={view === AppView.INVESTMENTS ? 2.5 : 2} />
+            <span className="text-[9px] font-medium">Invest.</span>
           </button>
 
-          <button 
-            onClick={() => setView(AppView.REPORTS)}
-            className={`flex flex-col items-center gap-1 transition-colors ${view === AppView.REPORTS ? 'text-indigo-600 dark:text-indigo-400' : 'text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300'}`}
-          >
-            <PieChart size={24} strokeWidth={view === AppView.REPORTS ? 2.5 : 2} />
-            <span className="text-[10px] font-medium">Relat.</span>
+          <button onClick={() => setView(AppView.PLANNING)} className={`flex flex-col items-center gap-1 min-w-[50px] ${view === AppView.PLANNING ? 'text-indigo-600 dark:text-indigo-400' : 'text-gray-400 dark:text-gray-500'}`}>
+            <Target size={22} strokeWidth={view === AppView.PLANNING ? 2.5 : 2} />
+            <span className="text-[9px] font-medium">Planos</span>
           </button>
 
-          <button 
-            onClick={() => setView(AppView.PROFILE)}
-            className={`flex flex-col items-center gap-1 transition-colors ${view === AppView.PROFILE ? 'text-indigo-600 dark:text-indigo-400' : 'text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300'}`}
-          >
-            <User size={24} strokeWidth={view === AppView.PROFILE ? 2.5 : 2} />
-            <span className="text-[10px] font-medium">Perfil</span>
+          {/* Botão RELATÓRIOS (Recuperado) */}
+          <button onClick={() => setView(AppView.REPORTS)} className={`flex flex-col items-center gap-1 min-w-[50px] ${view === AppView.REPORTS ? 'text-indigo-600 dark:text-indigo-400' : 'text-gray-400 dark:text-gray-500'}`}>
+            <PieChart size={22} strokeWidth={view === AppView.REPORTS ? 2.5 : 2} />
+            <span className="text-[9px] font-medium">Relat.</span>
+          </button>
+
+          <button onClick={() => setView(AppView.PROFILE)} className={`flex flex-col items-center gap-1 min-w-[50px] ${view === AppView.PROFILE ? 'text-indigo-600 dark:text-indigo-400' : 'text-gray-400 dark:text-gray-500'}`}>
+            <User size={22} strokeWidth={view === AppView.PROFILE ? 2.5 : 2} />
+            <span className="text-[9px] font-medium">Perfil</span>
           </button>
         </nav>
 
-        {/* Modals */}
         {showAddTransaction && (
           <TransactionForm 
             onAdd={handleAddTransaction} 

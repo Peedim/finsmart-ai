@@ -1,13 +1,22 @@
+/// <reference types="vite/client" />
 import { GoogleGenAI, Type } from "@google/genai";
 import { Transaction, Goal, BudgetItem } from "../types";
+import { z } from "zod";
 
-const apiKey = process.env.API_KEY;
-// Initialize securely - assumes API_KEY is present in env
+const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
 const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
 
-/**
- * Uses Gemini 3 Pro with Thinking to analyze financial health and give complex advice.
- */
+// Schema de validação
+const ReceiptSchema = z.object({
+  amount: z.number(),
+  description: z.string(),
+  category: z.string(),
+});
+
+// Modelo unificado: gemini-2.0-flash é rápido, inteligente e aceita imagens.
+// É a escolha mais segura para evitar erros de cota (429).
+const MODEL_NAME = "gemini-2.0-flash";
+
 export const getFinancialAdvice = async (
   transactions: Transaction[],
   goals: Goal[]
@@ -27,22 +36,16 @@ export const getFinancialAdvice = async (
 
   try {
     const response = await ai.models.generateContent({
-      model: "gemini-3-pro-preview",
+      model: MODEL_NAME,
       contents: prompt,
-      config: {
-        thinkingConfig: { thinkingBudget: 2048 }, // Using thinking for deep analysis
-      },
     });
     return response.text || "Não foi possível gerar conselhos.";
   } catch (error) {
     console.error("Gemini Advice Error:", error);
-    return "Serviço de IA temporariamente indisponível.";
+    return "Limite de uso da IA atingido ou serviço indisponível. Tente novamente em alguns instantes.";
   }
 };
 
-/**
- * Gera uma previsão financeira baseada no planejamento inserido.
- */
 export const generateBudgetForecast = async (
   budgetItems: BudgetItem[],
   currentGoals: Goal[]
@@ -54,47 +57,34 @@ export const generateBudgetForecast = async (
 
   const prompt = `
     Atue como um analista financeiro preditivo rigoroso.
-    
-    Dados do Planejamento:
-    Itens Mensais (Receitas/Despesas): ${JSON.stringify(monthlyItems)}
-    Itens Anuais Fixos (Receitas/Despesas): ${JSON.stringify(annualItems)}
+    Dados:
+    Mensais: ${JSON.stringify(monthlyItems)}
+    Anuais: ${JSON.stringify(annualItems)}
     Metas: ${JSON.stringify(currentGoals)}
 
-    TAREFA DE CÁLCULO (Mental):
-    1. Calcule o Fluxo de Caixa Anual Projetado = (Soma das Receitas Mensais * 12 + Soma das Receitas Anuais) - (Soma das Despesas Mensais * 12 + Soma das Despesas Anuais).
-    
-    SAÍDA ESPERADA:
-    Com base no cálculo acima:
-    1. Diga o valor aproximado que sobrará (ou faltará) ao final de 12 meses.
-    2. Avalie se as despesas anuais fixas estão comprometendo o orçamento mensal.
-    3. Dê uma recomendação prática.
-
-    Responda em texto corrido, tom encorajador mas realista, em Português do Brasil. Máximo de 90 palavras.
+    Cálculo: Fluxo anual = (Receitas*12 + Anuais) - (Despesas*12 + Anuais).
+    Saída: 1. Saldo final aprox. 2. Impacto das anuais. 3. Recomendação.
+    Responda em texto corrido, PT-BR. Máx 90 palavras.
   `;
 
   try {
     const response = await ai.models.generateContent({
-      model: "gemini-3-pro-preview",
+      model: MODEL_NAME,
       contents: prompt,
-      config: {
-        thinkingConfig: { thinkingBudget: 1024 },
-      },
     });
     return response.text || "Não foi possível gerar previsão.";
   } catch (error) {
-    return "Erro ao gerar previsão inteligente.";
+    return "Erro ao gerar previsão (Cota excedida).";
   }
 };
 
-/**
- * Uses Gemini 2.5 Flash Image to extract data from receipt images.
- */
 export const parseReceiptImage = async (base64Image: string): Promise<{ amount: number; description: string; category: string } | null> => {
   if (!ai) return null;
 
   try {
+    // gemini-2.0-flash aceita imagens nativamente
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash-image",
+      model: MODEL_NAME,
       contents: {
         parts: [
           {
@@ -104,7 +94,7 @@ export const parseReceiptImage = async (base64Image: string): Promise<{ amount: 
             },
           },
           {
-            text: "Extract the total amount, the merchant name (as description), and a suggested category (e.g., Alimentação, Transporte, Contas) from this receipt. Return JSON. IMPORTANT: Ensure description and category are in Portuguese (PT-BR).",
+            text: "Extract the total amount, the merchant name (as description), and a suggested category (e.g., Alimentação, Transporte, Contas) from this receipt. Return JSON. keys: amount, description, category. PT-BR.",
           },
         ],
       },
@@ -123,7 +113,9 @@ export const parseReceiptImage = async (base64Image: string): Promise<{ amount: 
 
     const jsonText = response.text;
     if (jsonText) {
-      return JSON.parse(jsonText);
+      const rawData = JSON.parse(jsonText);
+      const validatedData = ReceiptSchema.parse(rawData);
+      return validatedData;
     }
     return null;
   } catch (error) {
@@ -132,16 +124,13 @@ export const parseReceiptImage = async (base64Image: string): Promise<{ amount: 
   }
 };
 
-/**
- * Uses Gemini 3 Flash for fast categorization of text.
- */
 export const suggestCategory = async (description: string): Promise<string> => {
   if (!ai) return "Geral";
   
   try {
     const response = await ai.models.generateContent({
-      model: "gemini-3-flash-preview",
-      contents: `Categorize esta descrição de transação em uma palavra em Português (ex: Alimentação, Transporte, Salário, Contas, Lazer): "${description}"`,
+      model: MODEL_NAME,
+      contents: `Categorize em uma palavra (PT-BR): "${description}"`,
     });
     return response.text?.trim() || "Geral";
   } catch (e) {
